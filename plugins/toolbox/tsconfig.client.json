@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["react", "react-dom", "vite/client"],
+    "noEmit": true
+  },
+  "include": [
+    "src/client/**/*.tsx",
+    "src/client/**/*.ts",
+    "src/logic/**/*.ts",
+    "ui/**/*.tsx",
+    "ui/**/*.ts"
+  ]
+}

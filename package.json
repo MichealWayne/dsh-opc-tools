@@ -1,0 +1,47 @@
+{
+  "name": "dsh-opc-tools",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.24.0",
+  "engines": {
+    "node": ">=22.22.1 <23 || >=24"
+  },
+  "scripts": {
+    "dev": "pnpm dev:web",
+    "dev:web": "node scripts/dev.mjs web",
+    "dev:ui": "pnpm --filter @dsh-local/dsh-opc-tools dev:ui",
+    "debug:web": "node scripts/dev.mjs web --inspect",
+    "config:web": "node scripts/dev.mjs web --dump-config",
+    "build": "pnpm -r run build",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "pnpm format:check && pnpm typecheck && pnpm test && pnpm build",
+    "release:check": "node scripts/release-check.mjs",
+    "plugin:new": "node scripts/new-plugin.mjs",
+    "pack:plugins": "node scripts/pack.mjs",
+    "dev:cli": "node scripts/dev.mjs headless",
+    "debug:cli": "node scripts/dev.mjs headless --inspect",
+    "config:cli": "node scripts/dev.mjs headless --dump-config",
+    "env:check": "node scripts/doctor.mjs"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/dsh": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-host-webserver": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-system-prompt": "0.2.2-rc.1",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.1",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@types/node": "22.10.2",
+    "@vitejs/plugin-react": "5.0.4",
+    "prettier": "3.8.3",
+    "typescript": "5.9.3",
+    "vite": "6.4.1",
+    "vitest": "3.2.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

@@ -1,0 +1,3 @@
+- insert:
+    - id: local-opc-tools
+      name: '@dsh-local/dsh-opc-tools'

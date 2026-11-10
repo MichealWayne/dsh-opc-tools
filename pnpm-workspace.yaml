@@ -1,0 +1,6 @@
+packages:
+  - plugins/*
+autoInstallPeers: true
+onlyBuiltDependencies:
+  - esbuild
+  - better-sqlite3
