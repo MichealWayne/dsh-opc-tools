@@ -33,6 +33,7 @@ function view(input: Partial<InputState>, accepted = true) {
     createElement(component!, {
       sessionId: 'test-session',
       inputActions: actions,
+      useProjection: () => undefined,
       useInput: (selector: (state: unknown) => unknown) => selector(snapshot),
     } as unknown as ConvViewProps),
   );

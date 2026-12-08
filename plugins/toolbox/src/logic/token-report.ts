@@ -6,9 +6,16 @@ export const TOKEN_SOURCES = [
   'OpenCode',
   'DeepSeek Harness',
   'Pi',
+  'Antigravity',
 ] as const;
 
 export type TokenSourceName = (typeof TOKEN_SOURCES)[number];
+export type TokenBreakdown = {
+  models: Array<[string, number]>;
+  projects: Array<[string, number]>;
+  sessions: Array<{ number: number; project: string; tokens: number }>;
+};
+export const TOKEN_BREAKDOWN_LIMIT = 20;
 export type TokenSourceStats = {
   status?: string;
   total_tokens?: number;
@@ -24,11 +31,18 @@ export type TokenSourceStats = {
   daily?: Record<string, number>;
   hourly?: Record<string, number>;
   projects?: Record<string, number>;
+  breakdown?: { period: TokenBreakdown; days: Record<string, TokenBreakdown> };
   errors?: Array<{ error?: string; warning?: string; path?: string }>;
 };
 
 export type TokenEvidence = {
-  period?: { start?: string; end_exclusive?: string; timezone?: string };
+  period?: {
+    start?: string;
+    end_exclusive?: string;
+    timezone?: string;
+    start_date?: string;
+    end_date_exclusive?: string;
+  };
   sources: Partial<Record<TokenSourceName, TokenSourceStats>>;
   filters?: { excluded_project_prefixes?: string[]; included_projects?: string[] };
 };
@@ -68,11 +82,17 @@ type Buckets = {
   cache_read_tokens: number;
   cache_write_tokens: number;
 };
+type BreakdownTotals = {
+  models: Map<string, number>;
+  projects: Map<string, number>;
+  sessions: Map<number, TokenBreakdown['sessions'][number]>;
+};
 type MutableStats = TokenSourceStats & {
   daily: Record<string, number>;
   hourly: Record<string, number>;
   projects: Record<string, number>;
   errors: Array<{ error?: string; warning?: string; path?: string }>;
+  breakdownTotals?: Map<string, BreakdownTotals>;
 };
 
 export const DEFAULT_EXCLUDED_PROJECT_PREFIXES = ['test-'] as const;
@@ -166,7 +186,7 @@ function zonedParts(timestamp: number, timezone: string): Record<string, string>
   );
 }
 
-function blankStats(filesScanned: number): MutableStats {
+function blankStats(filesScanned: number, withBreakdown: boolean): MutableStats {
   return {
     status: filesScanned ? 'available' : 'not-selected',
     files_scanned: filesScanned,
@@ -180,8 +200,9 @@ function blankStats(filesScanned: number): MutableStats {
     cache_write_tokens: 0,
     daily: {},
     hourly: {},
-    projects: {},
+    projects: Object.create(null) as Record<string, number>,
     errors: [],
+    breakdownTotals: withBreakdown ? new Map() : undefined,
   };
 }
 
@@ -204,6 +225,34 @@ function projectFromPath(file: TokenLogFile): string {
   return segments.length > 1 ? segments.at(-2) || 'unknown' : 'unknown';
 }
 
+function addBreakdown(
+  stats: MutableStats,
+  day: string,
+  project: string,
+  tokens: number,
+  sessionNumber: number,
+  rawModel?: unknown,
+) {
+  if (!stats.breakdownTotals || !tokens) return;
+  const model =
+    typeof rawModel === 'string' && rawModel.trim() ? rawModel.trim().slice(0, 120) : 'unknown';
+  for (const key of ['', day]) {
+    let totals = stats.breakdownTotals.get(key);
+    if (!totals) {
+      totals = { models: new Map(), projects: new Map(), sessions: new Map() };
+      stats.breakdownTotals.set(key, totals);
+    }
+    totals.models.set(model, (totals.models.get(model) ?? 0) + tokens);
+    totals.projects.set(project, (totals.projects.get(project) ?? 0) + tokens);
+    const session = totals.sessions.get(sessionNumber);
+    totals.sessions.set(sessionNumber, {
+      number: sessionNumber,
+      project,
+      tokens: (session?.tokens ?? 0) + tokens,
+    });
+  }
+}
+
 function record(
   stats: MutableStats,
   project: string,
@@ -212,6 +261,8 @@ function record(
   totalOverride: number | undefined,
   window: Window,
   timezone: string,
+  sessionNumber: number,
+  model?: unknown,
 ): boolean {
   if (!Number.isFinite(timestamp) || timestamp < window.start || timestamp >= window.end)
     return false;
@@ -229,6 +280,7 @@ function record(
   stats.hourly[hour] = (stats.hourly[hour] ?? 0) + amount;
   stats.projects[project] = (stats.projects[project] ?? 0) + amount;
   stats.usage_events = (stats.usage_events ?? 0) + 1;
+  addBreakdown(stats, day, project, amount, sessionNumber, model);
   return true;
 }
 
@@ -317,12 +369,14 @@ async function collectCodex(
       stats.forEach((row) => row.errors!.push({ path: file.name, error: String(error) }));
     }
   }
-  for (const { file, project } of eligible) {
+  for (const [fileIndex, { file, project }] of eligible.entries()) {
     try {
+      let model: unknown;
       let prior: Record<string, number> | undefined;
       const used = windows.map(() => false);
       for await (const row of fileJsonLines(file)) {
         const payload = row.payload ?? {};
+        if (row.type === 'turn_context') model = payload.model;
         if (row.type !== 'event_msg' || payload.type !== 'token_count') continue;
         const raw = payload.info?.total_token_usage;
         if (!raw || typeof raw !== 'object') continue;
@@ -341,6 +395,8 @@ async function collectCodex(
         }
         prior = current;
         const ts = timestamp(row.timestamp, timezone);
+        const input = nonNegative(delta.input_tokens);
+        const cacheRead = Math.min(input, nonNegative(delta.cached_input_tokens));
         for (let index = 0; index < windows.length; index++) {
           used[index] =
             record(
@@ -348,12 +404,15 @@ async function collectCodex(
               project,
               ts ?? Number.NaN,
               {
-                input_tokens: delta.input_tokens,
+                input_tokens: input - cacheRead,
                 output_tokens: delta.output_tokens,
+                cache_read_tokens: cacheRead,
               },
               undefined,
               windows[index]!,
               timezone,
+              fileIndex + 1,
+              model,
             ) || used[index]!;
         }
       }
@@ -377,7 +436,9 @@ async function collectClaude(
   timezone: string,
   excludedPrefixes: readonly string[],
 ) {
-  for (const file of files.filter((entry) => entry.name.endsWith('.jsonl'))) {
+  for (const [fileIndex, file] of files
+    .filter((entry) => entry.name.endsWith('.jsonl'))
+    .entries()) {
     try {
       const cwd = (await firstJsonLine(file, (row) => Boolean(row.cwd)))?.cwd;
       const project = cwd?.split(/[\\/]/).filter(Boolean).at(-1) || projectFromPath(file);
@@ -402,6 +463,8 @@ async function collectClaude(
               undefined,
               windows[index]!,
               timezone,
+              fileIndex + 1,
+              row.message?.model,
             ) || used[index]!;
         }
       }
@@ -443,7 +506,9 @@ async function collectPi(
   timezone: string,
   excludedPrefixes: readonly string[],
 ) {
-  for (const file of files.filter((entry) => entry.name.endsWith('.jsonl'))) {
+  for (const [fileIndex, file] of files
+    .filter((entry) => entry.name.endsWith('.jsonl'))
+    .entries()) {
     try {
       const cwd = (await firstJsonLine(file, (row) => row.type === 'session' && Boolean(row.cwd)))
         ?.cwd;
@@ -469,6 +534,8 @@ async function collectPi(
                 undefined,
                 windows[index]!,
                 timezone,
+                fileIndex + 1,
+                msg.model ?? usage.model,
               ) || used[index]!;
           }
         }
@@ -483,6 +550,66 @@ async function collectPi(
     } catch (error) {
       stats.forEach((row) => row.errors!.push({ path: file.name, error: String(error) }));
     }
+  }
+}
+
+async function collectAntigravity(
+  files: TokenLogFile[],
+  windows: Window[],
+  stats: MutableStats[],
+  timezone: string,
+  excludedPrefixes: readonly string[],
+) {
+  // The transcript contains step usage but no workspace path.
+  const project = 'unknown';
+  const includeProject = included(project, excludedPrefixes);
+  let hasUsage = false;
+  for (const [fileIndex, file] of files.entries()) {
+    const used = windows.map(() => false);
+    try {
+      for await (const row of fileJsonLines(file)) {
+        if (row.type !== 'PLANNER_RESPONSE') continue;
+        const ts = timestamp(row.created_at, timezone);
+        if (ts === undefined) continue;
+        const buckets: Buckets = {
+          input_tokens: row.input_tokens,
+          output_tokens: row.output_tokens,
+          cache_read_tokens: row.cache_read_tokens,
+          cache_write_tokens: row.cache_write_tokens,
+        };
+        if (!Object.values(buckets).some((value) => Number.isFinite(value) && value >= 0)) continue;
+
+        hasUsage = true;
+        if (!includeProject) continue;
+        for (const [index, window] of windows.entries()) {
+          if (
+            record(
+              stats[index]!,
+              project,
+              ts,
+              buckets,
+              undefined,
+              window,
+              timezone,
+              fileIndex + 1,
+              row.model,
+            )
+          )
+            used[index] = true;
+        }
+      }
+    } catch {
+      for (const row of stats)
+        row.errors.push({ path: file.name, error: '无法读取 Antigravity transcript。' });
+    }
+    for (const [index, row] of stats.entries()) {
+      if (!used[index]) continue;
+      row.files_with_usage = (row.files_with_usage ?? 0) + 1;
+      row.sessions_with_usage = (row.sessions_with_usage ?? 0) + 1;
+    }
+  }
+  if (files.length && !hasUsage) {
+    for (const row of stats) row.status = 'no-usage-data';
   }
 }
 
@@ -529,8 +656,9 @@ function applyDshDelta(
   timestamp: number,
   buckets: Buckets,
   eventDelta: number,
-  window: Window,
   timezone: string,
+  sessionNumber: number,
+  model: unknown,
 ) {
   const parts = zonedParts(timestamp, timezone);
   const day = `${parts.year}-${parts.month}-${parts.day}`;
@@ -545,6 +673,7 @@ function applyDshDelta(
   stats.hourly[hour] = (stats.hourly[hour] ?? 0) + amount;
   stats.projects[project] = (stats.projects[project] ?? 0) + amount;
   stats.usage_events = (stats.usage_events ?? 0) + eventDelta;
+  addBreakdown(stats, day, project, amount, sessionNumber, model);
 }
 
 function dshUsage(event: Record<string, any>): Record<string, any> | undefined {
@@ -575,7 +704,7 @@ async function collectDsh(
     const old = selected.get(directory);
     if (!old || version > old.version) selected.set(directory, { file, version });
   }
-  for (const { file } of selected.values()) {
+  for (const [fileIndex, { file }] of [...selected.values()].entries()) {
     try {
       const allFrames = zstdFrames(new Uint8Array(await file.arrayBuffer()));
       if (!allFrames.length) throw new Error('未找到完整的 Zstandard 日志帧。');
@@ -600,8 +729,10 @@ async function collectDsh(
               .map((event) => Number(event.seq ?? 0)),
           )
         : 0;
-      let last: { turn: unknown; step: unknown; buckets: Buckets; ts: number } | undefined;
-      const used = windows.map(() => false);
+      let last:
+        | { turn: unknown; step: unknown; buckets: Buckets; ts: number; model: unknown }
+        | undefined;
+      const eventsBefore = stats.map((row) => row.usage_events ?? 0);
       for (const event of events) {
         if (Number(event.seq ?? 0) <= inheritedCut) continue;
         if (event.type === 'llm/retry-started') {
@@ -612,6 +743,7 @@ async function collectDsh(
         const usage = dshUsage(event);
         if (!usage) continue;
         const { turn, step } = event.data ?? {};
+        const model: unknown = event.data?.message?.source?.model;
         const next: Buckets = {
           input_tokens: nonNegative(usage.inputTokens),
           output_tokens: nonNegative(usage.outputTokens),
@@ -624,37 +756,29 @@ async function collectDsh(
           const window = windows[index]!;
           const priorInWindow = Boolean(prior && prior.ts >= window.start && prior.ts < window.end);
           const inWindow = Number.isFinite(ts) && ts >= window.start && ts < window.end;
-          if (priorInWindow && !inWindow) {
+          if (prior && priorInWindow) {
             const negative = Object.fromEntries(
               Object.entries(prior!.buckets).map(([key, value]) => [key, -value]),
-            ) as Buckets;
-            applyDshDelta(stats[index]!, project, prior!.ts, negative, -1, window, timezone);
-          }
-          if (inWindow) {
-            const values = Object.fromEntries(
-              Object.keys(next).map((key) => [
-                key,
-                next[key as keyof Buckets] -
-                  (priorInWindow ? prior!.buckets[key as keyof Buckets] : 0),
-              ]),
             ) as Buckets;
             applyDshDelta(
               stats[index]!,
               project,
-              ts,
-              values,
-              priorInWindow ? 0 : 1,
-              window,
+              prior.ts,
+              negative,
+              -1,
               timezone,
+              fileIndex + 1,
+              prior.model,
             );
-            used[index] = true;
+          }
+          if (inWindow) {
+            applyDshDelta(stats[index]!, project, ts, next, 1, timezone, fileIndex + 1, model);
           }
         }
-        last = { turn, step, buckets: next, ts };
+        last = { turn, step, buckets: next, ts, model };
       }
-      for (let index = 0; index < used.length; index++) {
-        if (used[index]) {
-          const rowStats = stats[index]!;
+      for (const [index, rowStats] of stats.entries()) {
+        if ((rowStats.usage_events ?? 0) > eventsBefore[index]!) {
           rowStats.files_with_usage = (rowStats.files_with_usage ?? 0) + 1;
           rowStats.sessions_with_usage = (rowStats.sessions_with_usage ?? 0) + 1;
         }
@@ -675,11 +799,22 @@ async function collectOpenCode(
 ) {
   const dbFiles = files.filter((entry) => entry.name.endsWith('.db'));
   if (!dbFiles.length) return;
-  const SQL = await loadSql();
+  let SQL: TokenSqlEngine;
+  try {
+    SQL = await loadSql();
+  } catch {
+    for (const row of stats) {
+      row.status = 'collector-failed';
+      row.errors.push({ error: 'OpenCode 的 SQLite 读取组件无法启动。' });
+    }
+    return;
+  }
   const start = Math.min(...windows.map((window) => window.start));
   const end = Math.max(...windows.map((window) => window.end));
   const sessions = windows.map(() => new Set<string>());
+  let nextSession = 0;
   for (const file of dbFiles) {
+    const sessionNumbers = new Map<string, number>();
     let db: TokenSqlDatabase | undefined;
     try {
       db = new SQL.Database(new Uint8Array(await file.arrayBuffer()));
@@ -731,6 +866,11 @@ async function collectOpenCode(
         if (!included(project, excludedPrefixes)) continue;
         const timestampMs = Number(row.time_created);
         const cache = tokens.cache ?? {};
+        let sessionNumber = sessionNumbers.get(row.session_id);
+        if (sessionNumber === undefined) {
+          sessionNumber = ++nextSession;
+          sessionNumbers.set(row.session_id, sessionNumber);
+        }
         for (let index = 0; index < windows.length; index++) {
           const window = windows[index]!;
           if (timestampMs < window.start || timestampMs >= window.end) continue;
@@ -747,6 +887,8 @@ async function collectOpenCode(
             tokens.total,
             window,
             timezone,
+            sessionNumber,
+            message.modelID,
           );
           if (used) sessions[index]!.add(`${file.name}:${row.session_id}`);
         }
@@ -769,9 +911,40 @@ async function collectOpenCode(
 function finishStats(stats: MutableStats): TokenSourceStats {
   if (stats.errors?.length && stats.status === 'available') stats.status = 'partial';
   if (stats.files_scanned === 0 && stats.status === 'available') stats.status = 'no-files-found';
-  if (stats.files_scanned && stats.errors?.length === stats.files_scanned && !stats.usage_events)
+  if (
+    stats.status !== 'collector-failed' &&
+    stats.files_scanned &&
+    stats.errors?.length === stats.files_scanned &&
+    !stats.usage_events
+  )
     stats.status = 'unreadable';
-  return stats;
+  const { breakdownTotals, ...result } = stats;
+  const period = breakdownTotals?.get('');
+  if (!period || !breakdownTotals) return result;
+  const top = (values: Map<string, number>) =>
+    [...values]
+      .filter(([, tokens]) => tokens > 0)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, TOKEN_BREAKDOWN_LIMIT);
+  const serialize = (totals: BreakdownTotals): TokenBreakdown => ({
+    models: top(totals.models),
+    projects: top(totals.projects),
+    sessions: [...totals.sessions.values()]
+      .filter((session) => session.tokens > 0)
+      .sort((a, b) => b.tokens - a.tokens)
+      .slice(0, TOKEN_BREAKDOWN_LIMIT),
+  });
+  return {
+    ...result,
+    breakdown: {
+      period: serialize(period),
+      days: Object.fromEntries(
+        [...breakdownTotals]
+          .filter(([key]) => key)
+          .map(([day, totals]) => [day, serialize(totals)]),
+      ),
+    },
+  };
 }
 
 function evidenceFor(
@@ -785,6 +958,8 @@ function evidenceFor(
       start: new Date(window.start).toISOString(),
       end_exclusive: new Date(window.end).toISOString(),
       timezone,
+      start_date: window.labelStart,
+      end_date_exclusive: window.labelEnd,
     },
     sources: Object.fromEntries(
       TOKEN_SOURCES.map((source) => [source, finishStats(sources[source]!)]),
@@ -814,6 +989,9 @@ export async function scanTokenLogs(
   );
   const previousWindow = makeWindow(shiftDate(options.start, -days), options.start, timezone);
   const windows = [currentWindow, previousWindow];
+  const antigravityFiles = (files.Antigravity ?? []).filter(
+    (file) => file.name === 'transcript.jsonl',
+  );
   const fileCounts: Record<TokenSourceName, number> = {
     Codex: (files.Codex ?? []).filter((file) => file.name.endsWith('.jsonl')).length,
     'Claude Code': (files['Claude Code'] ?? []).filter((file) => file.name.endsWith('.jsonl'))
@@ -823,11 +1001,12 @@ export async function scanTokenLogs(
       /^session\.v\d+\.jsonl\.zstd$/.test(file.name),
     ).length,
     Pi: (files.Pi ?? []).filter((file) => file.name.endsWith('.jsonl')).length,
+    Antigravity: antigravityFiles.length,
   };
   const statSets = windows.map(
-    () =>
+    (_, index) =>
       Object.fromEntries(
-        TOKEN_SOURCES.map((source) => [source, blankStats(fileCounts[source])]),
+        TOKEN_SOURCES.map((source) => [source, blankStats(fileCounts[source], index === 0)]),
       ) as Record<TokenSourceName, MutableStats>,
   );
 
@@ -867,6 +1046,13 @@ export async function scanTokenLogs(
     timezone,
     excludedPrefixes,
   );
+  await collectAntigravity(
+    antigravityFiles,
+    windows,
+    statSets.map((stats) => stats.Antigravity),
+    timezone,
+    excludedPrefixes,
+  );
 
   return {
     current: evidenceFor(statSets[0]!, currentWindow, timezone, excludedPrefixes),
@@ -881,6 +1067,7 @@ export function sourceIsObserved(stats?: TokenSourceStats): boolean {
       'collector-failed',
       'no-files-found',
       'no-session-logs-found',
+      'no-usage-data',
       'not-selected',
       'unreadable',
     ].includes(stats.status ?? ''),
@@ -921,7 +1108,7 @@ export function getHourlyTotals(evidence: TokenEvidence): Record<string, number>
 }
 
 export function getProjectTotals(evidence: TokenEvidence): Array<{ name: string; value: number }> {
-  const totals: Record<string, number> = {};
+  const totals = Object.create(null) as Record<string, number>;
   for (const source of TOKEN_SOURCES) {
     const stats = evidence.sources[source];
     if (!sourceIsObserved(stats)) continue;
@@ -934,6 +1121,9 @@ export function getProjectTotals(evidence: TokenEvidence): Array<{ name: string;
 }
 
 export function formatPeriod(evidence?: TokenEvidence): string {
-  if (!evidence?.period?.start || !evidence.period.end_exclusive) return '区间信息未提供';
-  return `${evidence.period.start.slice(0, 10)} 至 ${evidence.period.end_exclusive.slice(0, 10)}（结束日期不包含）${evidence.period.timezone ? ` · ${evidence.period.timezone}` : ''}`;
+  const period = evidence?.period;
+  if (!period?.start || !period.end_exclusive) return '区间信息未提供';
+  const start = period.start_date ?? period.start.slice(0, 10);
+  const end = period.end_date_exclusive ?? period.end_exclusive.slice(0, 10);
+  return `${start} 至 ${end}（结束日期不包含）${period.timezone ? ` · ${period.timezone}` : ''}`;
 }

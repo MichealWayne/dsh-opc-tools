@@ -2,8 +2,24 @@ import { Context } from '@deepseek-ai/cordis';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import { ToolRuntime, type ToolBatchInput } from '@deepseek-ai/dsh-tools';
 import { NativeToolExecutor } from '@deepseek-ai/dsh-tool-executor-native';
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection';
 import { expect, it } from 'vitest';
 import * as plugin from '../src/index.js';
+
+it('keeps the toolbox active when optional session projections are unavailable', async () => {
+  const ctx = new Context();
+  try {
+    await ctx.plugin(SystemPrompt, {});
+    await ctx.plugin(ToolRuntime, {});
+    const fiber = ctx.plugin(plugin);
+    await fiber;
+    expect(fiber.state).toBe(2); // Cordis FiberState.ACTIVE
+    expect(ctx.tools.schemas().map((schema) => schema.name)).toContain('toolbox_format_json');
+    await fiber.dispose();
+  } finally {
+    await ctx.fiber.dispose();
+  }
+});
 
 it('registers, executes and removes the tool using real Cordis services without a Web server', async () => {
   const ctx = new Context();
@@ -21,6 +37,7 @@ it('registers, executes and removes the tool using real Cordis services without 
     });
   try {
     await ctx.plugin(SystemPrompt, {});
+    await ctx.plugin(SessionProjectionRegistry, {});
     await ctx.plugin(ToolRuntime, {});
     ctx.tools.setExecutor(new NativeToolExecutor(ctx));
     const fiber = ctx.plugin(plugin);

@@ -1,3 +1,4 @@
+import { TOOLBOX_PACKAGE } from '../market/identity';
 import type { Context } from '@deepseek-ai/cordis';
 import { useEffect, useState } from 'react';
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client';
@@ -16,8 +17,11 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client';
 import type { ThemeRuntime, ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client';
 import type {} from '@deepseek-ai/dsh-client-ui-slots';
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client';
+import type {} from '@deepseek-ai/dsh-token-meter';
 import type { ComponentProps } from 'react';
 import type { TokenScanOptions, TokenScanResult } from '../logic/token-report';
+import type { ContextTimeline } from '../logic/context-timeline';
+import { createMarketPanel, shouldRestoreMarket } from './market';
 import { ToolboxPanel } from './panel';
 import { Workbench } from '../../ui/Workbench';
 import { TokenScanProvider, type TokenScan } from '../../ui/token-scan-context';
@@ -35,7 +39,7 @@ import { clearChatHandoff, clearChatHandoffs, stageChatText, useChatHandoff } fr
 
 const panelId = 'toolbox' as MainPanelId;
 
-export const name = '@dsh-local/dsh-opc-tools';
+export const name = TOOLBOX_PACKAGE;
 export const inject = ['slots', 'connection', 'theme'];
 
 function useClientColorScheme(ctx: Context): 'light' | 'dark' {
@@ -61,16 +65,23 @@ function ToolboxConversationView({
   inputActions,
   sessionId,
   useInput,
+  useProjection,
   theme,
 }: ConvViewProps & { theme: 'light' | 'dark' }) {
   const handoff = useChatHandoff(sessionId);
   const input = useInput((snapshot: InputState) => snapshot);
+  const contextTimeline = useProjection('toolboxContextTimeline');
+  const contextBreakdown = useProjection('contextBreakdown');
+  const contextPressure = useProjection('contextPressure');
   const aiRequestDisabledReason = getAiRequestDisabledReason(input);
   return (
     <Workbench
       key={sessionId}
       embedded
       theme={theme}
+      contextTimeline={contextTimeline}
+      contextBreakdown={contextBreakdown}
+      contextPressure={contextPressure}
       chatHandoff={handoff}
       onClearHandoff={() => clearChatHandoff(sessionId)}
       aiRequestDisabled={Boolean(aiRequestDisabledReason)}
@@ -152,7 +163,7 @@ function SendToToolboxAction({ messageId, sessionId, useChat }: AssistantActionP
         <path d="M4 7.5h16v12H4z" />
         <path d="M8 7.5V5h8v2.5M4 12h16M10 12v2h4v-2" />
       </svg>
-      {status || '工具箱'}
+      {status || '送入工具箱'}
     </button>
   );
 }
@@ -185,11 +196,17 @@ export function apply(ctx: Context): void {
     if (!result.ok) throw new Error(result.error.message);
     return result.value as TokenScanResult;
   };
+  const MarketPanel = createMarketPanel(ctx);
   const ConnectedToolboxPanel = (props: ComponentProps<typeof ToolboxPanel>) => {
     const theme = useClientColorScheme(ctx);
     return (
       <TokenScanProvider scan={scanTokenLogs}>
-        <ToolboxPanel {...props} theme={theme} />
+        <ToolboxPanel
+          {...props}
+          theme={theme}
+          MarketPanel={MarketPanel}
+          restoreMarket={shouldRestoreMarket()}
+        />
       </TokenScanProvider>
     );
   };
@@ -230,7 +247,7 @@ export function apply(ctx: Context): void {
         name: 'conversation.view',
         id: panelId,
         order: 80,
-        label: () => '工具箱',
+        label: () => '工具箱视图',
       },
       ConnectedConversationView,
     ),

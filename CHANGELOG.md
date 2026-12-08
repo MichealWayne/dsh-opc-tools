@@ -6,6 +6,17 @@ This changelog records the workspace state that can be verified. The project is 
 
 ## 未发布 / Unreleased
 
+### Toolbox Token 分析 / Token Analytics
+
+- 历史 Token 分析覆盖 Codex、Claude Code、OpenCode、DeepSeek Harness、Pi 和 Google Antigravity 的本地日志。点击日趋势或热力图日期，会聚焦摘要和排行/明细并在趋势图标记选中日；趋势仍展示完整区间，小时分布和 Token 构成仍按整期统计。点击来源占比饼图扇区或图例后，摘要、趋势、周期对比、小时分布、Token 构成和排行/明细按来源筛选；饼图与总览热力图仍展示完整来源。筛选只投影现有扫描结果，不会重新读取日志。总览展示前五个高用量会话，完整明细在当前筛选范围内整体展示会话、模型或项目的前二十项。CSV 导出两期来源汇总和每日总量，JSON 为两期分别包含小时、项目和排行明细及来源采集异常计数。
+- Historical Token analysis covers local logs from Codex, Claude Code, OpenCode, DeepSeek Harness, Pi, and Google Antigravity. Selecting a daily trend or heatmap date focuses the summary and rankings/details and marks the date on the trend, while retaining the full interval; hourly distribution and token composition remain period-wide. Selecting a source pie slice or legend item filters the summary, trend, period comparison, hourly distribution, token composition, and rankings/details by source; the pie and overview heatmap continue to show all sources. Filters project the existing scan result without rereading logs. The overview shows the top five high-usage sessions; full details show up to 20 sessions, models, or projects overall within the selected scope. CSV exports source summaries and daily totals for both periods. JSON includes hourly, project, and ranking details for each period, plus source collection-error counts.
+
+### Toolbox 插件市场 / Plugin Market
+
+- Toolbox 0.1.16 内置插件市场。工作台统一提供入口，市场 Host 和工具随同一个包安装。
+- 复用 dsh-market 1.73.19 的目录、插件管理、主题、分组、诊断与备份流程。高级区集中提供诊断、备份与市场设置。
+- Toolbox 0.1.16 includes the community market. It uses the same upstream JSON and retains the local market routes and profile data.
+
 ### 文档 / Documentation
 
 - 增加中英双语仓库首页入口、项目指南和初始变更日志。
@@ -22,9 +33,9 @@ This changelog records the workspace state that can be verified. The project is 
 
 ## `0.1.13` 工作区快照 / Workspace snapshot
 
-Toolbox `package.json` currently declares version `0.1.13`. This section identifies the current manifest version only; it does **not** assert that a `0.1.13` release was published or that every feature listed in the Toolbox README was first introduced in this version. Use the dated [verification history](docs/verification.md) for specific validation evidence.
+This section records an earlier Toolbox workspace snapshot at manifest version `0.1.13`; it is not the current manifest version and does **not** assert that a `0.1.13` release was published or that every feature listed in the Toolbox README was first introduced in that snapshot. The current local manifest version is `0.1.16`. Use the dated [verification history](docs/verification.md) for specific validation evidence.
 
-Toolbox 的 `package.json` 当前声明版本 `0.1.13`。本节仅标识当前 manifest 版本；**不表示** `0.1.13` 已发布，也不表示 Toolbox README 中列出的每项功能都是该版本首次加入。具体验证证据请查阅带日期的[验证记录](docs/verification.md)。
+本节记录较早的 Toolbox 工作区快照，manifest 版本为 `0.1.13`；它不是当前 manifest 版本，**不表示** `0.1.13` 已发布，也不表示 Toolbox README 中列出的每项功能都是该快照首次加入。当前本地 manifest 版本为 `0.1.16`。具体验证证据请查阅带日期的[验证记录](docs/verification.md)。
 
 ### 当前能力概览 / Current capability inventory
 

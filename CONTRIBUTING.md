@@ -28,6 +28,7 @@
 - 可复用纯逻辑放在 `plugins/<id>/src/logic/`，Host/Cordis 注册、客户端 UI 和独立 Web 入口分开维护。
 - Host 服务保持 peer dependency；浏览器专属代码不得进入 Host bundle。
 - 每个插件维护自己的 manifest、版本、README、bundle patch 和 `files` 白名单。
+- Market 的上游源码基线与本地适配记录在 `plugins/toolbox/market-notices/UPSTREAM.md`。移植或刷新时保留 MIT 版权声明，并验证本地包名、路由、状态、自更新目标与上游目录条目没有混淆。
 - 不提交 `node_modules/`、`.dev/`、`.cache/`、`dist/`、`artifacts/` 或本机日志；不要把任何用户会话数据复制到测试夹具。
 
 ## English

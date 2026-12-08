@@ -9,6 +9,7 @@
 - Each npm package must have its own exports, explicit `files` allowlist, bundle patch, version and README. Keep host services as peers; do not bundle Cordis into plugin output.
 - Shared toolbox React UI lives in `plugins/toolbox/ui/`; both `web/App.tsx` and `src/client/panel.tsx` re-export it. Keep browser-only image code out of the host TypeScript build. Scope CSS under `.dsh-toolbox` and inline it through a React-owned style element so unload removes it.
 - New plugins: `pnpm plugin:new <kebab-name>`. Adapt generated example behavior and README before treating it as a product plugin.
+- Market is a Toolbox feature under `plugins/toolbox/src/market`, ported from dsh-market 1.73.19. Keep its Host logic and React panel behind the Toolbox entry points. Preserve the notices in `plugins/toolbox/market-notices`, the local routes and state, and the shared community catalog mappings. The upstream market is a separate catalog entry.
 - Check with `pnpm check`; then use `pnpm pack:plugins <id>` and inspect the archive for release-sensitive changes. Validate real dsh loading when registration changes.
 - Dev data belongs to ignored `.dev/`; never read/copy personal dsh credentials as a shortcut. `node_modules/`, `.cache/`, `dist/`, and `artifacts/` are generated/local-only.
 - See `docs/verification.md` for the initial sandbox installation limitation. Temporary dependency links are not proof that `pnpm install --frozen-lockfile` works.

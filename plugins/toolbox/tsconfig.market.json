@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2024"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "outDir": "dist/market",
+    "rootDir": "src/market",
+    "declaration": true,
+    "declarationDir": "dist/market",
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
+    "types": ["node"],
+    "strict": true,
+    "skipLibCheck": true,
+    "composite": true,
+    "tsBuildInfoFile": "dist/.market.tsbuildinfo"
+  },
+  "include": ["src/market/**/*.ts"],
+  "exclude": ["src/market/client"]
+}

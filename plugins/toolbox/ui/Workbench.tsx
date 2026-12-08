@@ -1,14 +1,29 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { TextTool } from './TextTools';
 import { ColorTool, SizeTool, TimeTool } from './Converters';
 import { ImageTool, QrTool } from './AssetTools';
 import { TokenAnalysis } from './TokenAnalysis';
+import type {
+  ContextBreakdownProjection,
+  ContextPressureProjection,
+} from '@deepseek-ai/dsh-token-meter';
+import type { ContextTimeline } from '../src/logic/context-timeline';
+import type {} from '@deepseek-ai/dsh-token-meter';
 import type { InsertText } from './shared';
 import type { ChatHandoff } from '../src/client/handoff';
 import { jsonImportCandidates } from '../src/logic/chat-import';
 import styles from './workbench.css?inline';
 
-type ToolIconName = 'tokens' | 'json' | 'time' | 'color' | 'size' | 'tailwind' | 'qr' | 'image';
+type ToolIconName =
+  | 'tokens'
+  | 'json'
+  | 'time'
+  | 'color'
+  | 'size'
+  | 'tailwind'
+  | 'qr'
+  | 'image'
+  | 'market';
 
 const tools: Array<{
   id: string;
@@ -18,7 +33,15 @@ const tools: Array<{
   icon: ToolIconName;
   description: string;
   tags: string;
-  render: (onInsertText?: InsertText, chatHandoff?: ChatHandoff) => ReactNode;
+  render: (
+    onInsertText?: InsertText,
+    chatHandoff?: ChatHandoff,
+    context?: {
+      timeline?: ContextTimeline;
+      breakdown?: ContextBreakdownProjection;
+      pressure?: ContextPressureProjection;
+    },
+  ) => ReactNode;
 }> = [
   {
     id: 'tokens',
@@ -26,9 +49,15 @@ const tools: Array<{
     short: 'Token',
     group: '数据与文本',
     icon: 'tokens',
-    description: '查看本机 Agent token 报告，比较周期、来源与项目分布。',
-    tags: 'token usage report agent codex claude opencode deepseek harness pi 统计分析',
-    render: () => <TokenAnalysis />,
+    description: '分析本机 Agent 历史 usage，并在 DSH 对话中查看当前上下文变化。',
+    tags: 'token usage report agent codex claude opencode deepseek harness pi antigravity 统计分析',
+    render: (_onInsertText, _chatHandoff, context) => (
+      <TokenAnalysis
+        contextTimeline={context?.timeline}
+        contextBreakdown={context?.breakdown}
+        contextPressure={context?.pressure}
+      />
+    ),
   },
   {
     id: 'json',
@@ -177,6 +206,13 @@ function ToolIcon({ name }: { name: ToolIconName }) {
         <svg {...common}>
           <path d="M3 7V3h4m4 0h4v4m0 4v4h-4m-4 0H3v-4" />
           <path d="M5 5h1v1H5zm7 0h1v1h-1zm-7 7h1v1H5zm4-4h1v1H9zm3 3h1v1h-1z" />
+        </svg>
+      );
+    case 'market':
+      return (
+        <svg {...common}>
+          <rect x="3" y="6" width="12" height="9" rx="2" />
+          <path d="M6.5 6V5a2.5 2.5 0 0 1 5 0v1M7 10h4" />
         </svg>
       );
     case 'image':
@@ -353,6 +389,11 @@ export function Workbench({
   aiRequestDisabledReason,
   embedded = false,
   theme: clientTheme,
+  contextTimeline,
+  contextBreakdown,
+  contextPressure,
+  MarketPanel,
+  restoreMarket = false,
 }: {
   onInsertText?: InsertText;
   chatHandoff?: ChatHandoff;
@@ -362,8 +403,13 @@ export function Workbench({
   aiRequestDisabledReason?: string;
   embedded?: boolean;
   theme?: 'light' | 'dark';
+  contextTimeline?: ContextTimeline;
+  contextBreakdown?: ContextBreakdownProjection;
+  contextPressure?: ContextPressureProjection;
+  MarketPanel?: ComponentType;
+  restoreMarket?: boolean;
 }) {
-  const [active, setActive] = useState<string>('tokens');
+  const [active, setActive] = useState(() => (MarketPanel && restoreMarket ? 'market' : 'tokens'));
   const [query, setQuery] = useState('');
   const [imported, setImported] = useState<ChatHandoff>();
   const [localTheme, setLocalTheme] = useState<'light' | 'dark'>(() =>
@@ -372,8 +418,20 @@ export function Workbench({
       : 'light',
   );
   const theme = clientTheme ?? localTheme;
-  const current = tools.find((tool) => tool.id === active)!;
-  const filtered = tools.filter((tool) =>
+  const market = MarketPanel
+    ? {
+        id: 'market',
+        name: '插件市场',
+        short: '插件市场',
+        group: '扩展',
+        icon: 'market' as const,
+        tags: 'market 安装 更新 社区',
+      }
+    : undefined;
+  const pages = market ? [...tools, market] : tools;
+  const marketActive = Boolean(MarketPanel && active === 'market');
+  const current = pages.find((tool) => tool.id === active) ?? tools[0]!;
+  const filtered = pages.filter((tool) =>
     `${tool.name} ${tool.tags}`.toLowerCase().includes(query.trim().toLowerCase()),
   );
   return (
@@ -399,7 +457,7 @@ export function Workbench({
             />
           </label>
           <nav aria-label="工具导航">
-            {['数据与文本', '设计与样式', '图片与分享'].map((group) => {
+            {['扩展', '数据与文本', '设计与样式', '图片与分享'].map((group) => {
               const entries = filtered.filter((tool) => tool.group === group);
               return entries.length ? (
                 <div className="tb-nav-group" key={group}>
@@ -440,7 +498,15 @@ export function Workbench({
               </button>
             )}
           </header>
-          <div className="tb-content">
+          {marketActive && MarketPanel && (
+            <section className="tb-market-page" aria-labelledby="tb-market-title">
+              <h1 id="tb-market-title">插件市场</h1>
+              <div className="tb-market">
+                <MarketPanel />
+              </div>
+            </section>
+          )}
+          <div className="tb-content" hidden={marketActive}>
             {embedded && chatHandoff && (
               <HandoffPreview
                 key={chatHandoff.id}
@@ -464,7 +530,7 @@ export function Workbench({
               <div>
                 <div className="tb-eyebrow">YOUR EVERYDAY DEV KIT</div>
                 <h1>{current.name}</h1>
-                <p>{current.description}</p>
+                <p>{'description' in current ? current.description : null}</p>
               </div>
               <span className="tb-local-badge">
                 <span className="tb-online-dot" /> LOCAL
@@ -472,7 +538,11 @@ export function Workbench({
             </div>
             {tools.map((tool) => (
               <section key={tool.id} hidden={active !== tool.id} aria-label={tool.name}>
-                {tool.render(onInsertText, imported)}
+                {tool.render(onInsertText, imported, {
+                  timeline: contextTimeline,
+                  breakdown: contextBreakdown,
+                  pressure: contextPressure,
+                })}
               </section>
             ))}
             <footer className="tb-footer">

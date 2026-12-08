@@ -1,10 +1,82 @@
 # 验证记录与已知限制
 
+## Toolbox Token 分析交互更新（2026-12-08）
+
+- `pnpm check` 通过：Prettier、workspace 类型检查、19 个测试文件共 311 项测试，以及两套生产构建。
+- `pnpm pack:plugins toolbox` 成功生成本地 Toolbox `0.1.16` 包；这不代表已发布到 npm。
+- Web 构建的 Vite 主 chunk 约 1.15 MB，触发大于 500 kB 的非阻断体积警告。
+- 未在实际 DSH Host 中手工点测；浏览器图表和交互行为不据此视为已验收。
+
+## Toolbox 0.1.16 市场整合验证（2026-11-21）
+
+- `pnpm install --frozen-lockfile --offline` 在已有缓存上成功。`pnpm check` 通过格式检查、Host 和客户端类型检查、19 个测试文件的 305 项测试以及生产构建。主界面注册、延后挂载、本地状态和鉴权均有回归覆盖。
+- `pnpm pack:plugins toolbox` 生成单一归档 `dsh-local-dsh-opc-tools-0.1.16.tgz`，共 183 个文件、1,501,959 字节。检查了包入口、市场恢复和更新 API 文件、Toolbox 静态页及上游 MIT 声明。归档不含源码、测试、依赖目录或 TypeScript 增量缓存。SHA256 为 `230535a6b3c1b42a0e4e117528a93a3321a40d8d0e0f7e5a00e05d3ab787696f`。
+- 将最终归档单独安装到隔离 DSH Web profile。主页面与客户端资源均返回 200。匿名市场 API 返回 401。登录后，能力接口报告 Toolbox 版本 0.1.16，已安装接口和目录接口返回 200，目录含 12,392 条记录。
+- 用 React 和模拟 DOM 运行编译产物，宿主控件用替身，GET 数据来自隔离 DSH。验证 ToolBox 主工作台的唯一市场入口、进入后才请求目录、搜索筛选、样式选择器对应组件、进入高级设置、返回后保留 JSON 输入，以及离开时卸载市场。
+- Chrome 工具调用失败，内置浏览器不可用。未验收真实浏览器布局、窄屏、Desktop 或第三方插件的实际安装和更新。隔离 Host 仍记录已知的 DSH 核心依赖版本不一致警告。
+
+## 历史记录：独立 Market 0.1.0 移植验证（2026-11-13）
+
+新增独立包 `@dsh-local/dsh-plugin-market`，上游基线为 dsh-market 1.73.19 /
+`da774820fd49f4915461ff2031eedbef9b48dfe7`。完整来源和本地适配见
+[UPSTREAM.md](../plugins/toolbox/market-notices/UPSTREAM.md)。本节不覆盖工作区原有 Toolbox 改动。
+
+- `pnpm install --no-frozen-lockfile` 完成新增依赖解析；随后
+  `pnpm install --frozen-lockfile --offline` 通过。后者使用当前安装与缓存，
+  不代表在空缓存环境完成了干净安装。相对本轮开始时 lockfile 仅新增 Market
+  importer 和所需依赖；原有 Toolbox lockfile 改动保留。
+- `pnpm check` 通过：格式、各插件类型检查、19 个测试文件共 304 项测试及两个
+  插件的生产构建。Market 占 9 个文件、264 项测试：目录来源与下载回退、包来源、
+  patch、更新操作记录、同源校验、宿主鉴权；新增真实 HTTP 测试验证本地 API 命名、
+  收藏落盘、拒绝跨源写入、保留原版状态文件，以及卸载后撤销 HTTP 注册。
+- 客户端产物在 Node VM 中按真实模块工厂调用，使用宿主 React、界面原语替身和
+  客户端服务替身。确认 `localMarket.render()` 返回有效 React 元素，设置分区、
+  插件 Tab、配置卡的注册标识独立，未注册原版 `market` 服务或分区 ID。客户端仅
+  外引 React、React DOM、JSX runtime 和宿主 UI primitives；CSS 内联并标记包所有权。
+  这不是浏览器渲染或真实 UI 原语验收。
+- 本地归档通过官方 `dsh plugin --profile web add` 安装到新建的
+  `.dev/market-acceptance/home`，未使用个人 DSH profile 或模型密钥。真实 dsh
+  `0.2.2-rc.1` 启动后，匿名 Market API 返回 401；通过该测试进程正常登录后，
+  index、能力探测、已安装列表和社区目录均返回 200。能力接口报告本地版本
+  `0.1.0`、profile `web` 和独立 API schema。社区目录返回 10,778 条，声明数量
+  与明细数量一致，目录标记日期为 `2026-11-12`；这不是对所有条目内容的审核。
+  最终归档重新安装后，index 与能力接口再次返回 200；按 index 实际声明的 URL
+  获取三个客户端脚本批次均为 200，其中应用批次包含本地市场的模块工厂。
+- 测试宿主仍报告原有核心依赖混用：sandbox 和 DeepSeek provider 包缺少预期导出，
+  部分服务等待依赖。Market 接口已响应，但不据此宣称整个 DSH 对话运行时健康；
+  此轮未修改工作区已有核心依赖选择。
+- `pnpm pack:plugins market` 通过。最终归档为
+  `artifacts/2026-11-13T08-23-05-534Z-23276/dsh-local-dsh-plugin-market-0.1.0.tgz`，
+  128 个文件、829,107 字节；SHA256 为
+  `c97eb29ca47f56b518519f0297ec7ac04d06ebdc4104fdae047e995f8391bf17`，与伴随文件一致。
+  归档包含 MIT 原文与来源记录，不含 src、tests、node_modules、开发数据或 source maps。
+  常见密钥与本机个人路径模式扫描未发现匹配；模式扫描不证明不存在所有敏感内容。
+
+待验收：浏览器自动化的创建标签页接口连续返回 `timeoutMs` 错误，未完成桌面/窄屏、
+深浅色和真实客户端交互验收。未实际执行第三方插件安装/更新/卸载、Host 重启恢复、
+Desktop 适配或外部 Gist/WebDAV 上传；这些能力来自移植实现，不等同于本轮已完成
+真实场景验证。未发布 npm、推送远程或修改个人 DSH 配置。
+
+## Toolbox 0.1.15 对话入口文案（2026-11-11）
+
+- 用户确认 0.1.14 已能在 Desktop 安装和打开。使用时点到的是助手回复操作栏的“工具箱”快捷动作，它会暂存回复文本并提示切换视图，不会打开工作台。
+- 为区分入口，助手回复动作改为“送入工具箱”，对话视图插槽改为“工具箱视图”；README 和项目指南已同步说明。新增客户端插槽标签断言。
+- `pnpm check` 通过：40 项测试、三组 TypeScript 检查及 Host/Web/Client 构建。`pnpm pack:plugins toolbox` 生成 `artifacts/2026-11-11T13-10-48-687Z-70492/dsh-local-dsh-opc-tools-0.1.15.tgz`，共 60 个归档文件，client bundle 含两个新标签；常见凭据/本机路径模式扫描无命中，SHA256：`5a5740eb9c5c3c2920252ad2686c8f064d692c9a9482754f9eb502acfc220423`。
+- 0.1.15 尚未在真实 Desktop 中重新安装验收。
+
+## Toolbox 0.1.14 启动回归修复（2026-11-11）
+
+- Desktop 启动日志记录 Harness `0.2.2-rc.1` 的 Web boot 中 `@dsh-local/dsh-opc-tools` 未激活；插件操作历史将 0.1.13 的 enable 记为 `operation-error`。日志没有保留更底层异常，因此具体缺失服务仍是推断。
+- 已把 `sessionProjections` 从 Toolbox 顶层必需注入移到可选注入；会话投影服务不存在时，基础工具注册和侧栏入口可以继续激活。`dsh-session` 与 `dsh-session-projection` peer 标记为 optional。新增 Cordis 生命周期回归用例覆盖没有投影服务的情况。
+- `pnpm check` 通过：格式检查、Host/Web/Client 类型检查、40 项测试和 Web/Client 生产构建。Web bundle 仍有超过 500 kB 的 Vite 提示。
+- `pnpm pack:plugins toolbox` 生成 `artifacts/2026-11-11T12-34-55-244Z-43993/dsh-local-dsh-opc-tools-0.1.14.tgz`。归档共 60 个文件，身份为 `@dsh-local/dsh-opc-tools@0.1.14`，包含 client bundle；常见凭据和本机路径模式扫描无命中。包含 26 个 source map，归档 allowlist 扫描未发现额外文件。SHA256：`e278dfddd6f02d7e6fe176cfc9e859fb2a5debdba595c13cabc614955d8508eb`。
+- 后续用户确认 0.1.14 已能在 Desktop 安装并打开。启动日志支持“插件没有激活”这一事实，但不单独证明缺少 `sessionProjections` 就是原始异常的唯一原因。
+
 ## 当前状态说明（2026-11-10）
 
 工作区 lockfile 已存在；`pnpm install --frozen-lockfile` 在 2026-11-10 的记录中通过。因此下方 2026-11-06 的“未生成 lockfile”、registry DNS 错误及 Vue 检查均为当时的历史状态，不代表当前状态。以下逐项保留历史证据，并标注其适用版本和日期。
 
-当前 `0.1.13` 已完成完整工程检查与本地打包。真实 Electron Desktop 插件安装/卸载，以及实际浏览器中的 Web/窄屏交互检查仍未完成；版本 peer 范围和本地打包成功本身不替代这些验收。
+截至 2026-11-10，Toolbox `0.1.15` 已完成当时的工程检查与本地打包。真实 Electron Desktop 插件安装/卸载，以及实际浏览器中的 Web/窄屏交互检查仍未完成；版本 peer 范围和本地打包成功本身不替代这些验收。
 
 ## 工作区与插件包改名（2026-11-10）
 
@@ -73,7 +145,7 @@
 
 ## 后续验收建议
 
-当前 lockfile 已存在；验证依赖安装时请使用 `pnpm install --frozen-lockfile`，不需要重新生成 lockfile。针对当前 `0.1.13`，先运行 `pnpm env:check` 与 `pnpm check` 并记录结果，再重新打包、核对归档和 SHA256。
+当前 lockfile 已存在；验证依赖安装时请使用 `pnpm install --frozen-lockfile`，不需要重新生成 lockfile。针对当时 `0.1.13` 快照的建议是运行 `pnpm env:check` 与 `pnpm check` 并记录结果，再重新打包、核对归档和 SHA256；当前本地 Toolbox manifest 为 `0.1.16`，后续验收应按当前 manifest 打包。
 
 随后运行 `pnpm dev:web`，访问 `http://127.0.0.1:3081/plugins/toolbox/`，验证主要操作和刷新；修改插件源码确认构建与自动重启。用 `pnpm dev:ui` 验证 React 热更新。若测试 Token 分析，注意开发实例仍会扫描 Host 操作系统用户目录下的真实 Agent 日志。
 
