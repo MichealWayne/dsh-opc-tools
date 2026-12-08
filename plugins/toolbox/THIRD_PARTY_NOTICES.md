@@ -143,3 +143,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## dsh-market
+
+The Toolbox market includes code from dsh-market 1.73.19 under the MIT license. See [the original license](market-notices/LICENSE.upstream) and [the source baseline](market-notices/UPSTREAM.md).

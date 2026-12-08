@@ -6,7 +6,11 @@
 
 本仓库是一个 pnpm + TypeScript monorepo，用于开发和维护多个可独立安装的 DeepSeek Harness（DSH）插件。根目录负责工作区依赖、开发脚本、检查、插件生成和打包；可分发产品位于 `plugins/<id>`。
 
-当前产品插件 `plugins/toolbox` 是面向 DSH 使用者的开发工具集，包含浏览器工作台、Harness 客户端入口、Agent 工具及本机 Token 日志分析。它是仓库中的一个插件，不等同于整个开发工作区。
+当前产品插件 `plugins/toolbox` 是面向 DSH 使用者的开发工具集，包含浏览器工作台、Harness 客户端入口、Agent 工具、本机历史 Token 日志分析及 Harness 当前会话诊断。它是仓库中的一个插件，不等同于整个开发工作区。
+
+市场是 `plugins/toolbox` 的功能模块，基于 dsh-market 1.73.19 的 MIT 源码移植。`src/market` 承载目录、包管理和恢复逻辑，Toolbox 的 Host 入口负责注册它。客户端适配层 `src/client/market.tsx` 向工作台提供延后挂载的市场页面和宿主主题、语言与插件详情导航。独立静态预览和对话内工作台继续服务本地工具。
+
+市场复用 `plugins.json` / `dsh-plugin-catalog`，通过同 Host 的 `/dsh-local-market/*` 路由操作当前 profile。已有市场数据继续使用 `.dsh-local-market/`。上游 `dshmarket` 仍是普通社区目录条目。单一安装包保留市场上游源码基线和 MIT 声明，见 [UPSTREAM.md](../plugins/toolbox/market-notices/UPSTREAM.md)。Host 市场编译使用独立 TypeScript 项目保留上游编译选项，Toolbox 其余代码继续使用工作区严格选项。
 
 ## 架构边界
 
@@ -25,6 +29,8 @@ DSH Plugins Workspace
 ```
 
 依赖方向保持单向：共享纯逻辑不依赖 React 或 Cordis；Host 入口负责服务注册和生命周期；客户端入口负责 DSH UI 插槽；独立 Web 入口提供浏览器预览。宿主服务作为 peer dependency 使用，不打进插件 bundle。浏览器专属实现（例如 Canvas 图片处理）不得进入 Host 构建。
+
+Toolbox 的历史 Token 分析遵循同一边界：`src/logic/token-report.ts` 负责各来源日志解析、统计聚合和可观测性判定；`src/token-scan-host.ts` 枚举 Host 固定目录并以流方式提供日志，`src/token-report-node.ts` 提供 SQLite 读取依赖；`src/token-scan-rpc.ts` 校验请求并把聚合结果返回客户端。客户端 `ui/TokenAnalysis.tsx` 管理日期/来源筛选与视图状态，`ui/TokenCharts.tsx` 绘制可交互图表，`ui/TokenExplore.tsx` 展示会话、模型和项目排行。浏览器不读取原始日志，也不接收任意路径参数；日期和来源筛选只投影现有报告，不会重新扫描。
 
 每个插件拥有自己的 `package.json`、版本、导出、README、`files` 白名单和 bundle patch。插件只能依赖明确声明的公共接口；跨插件共享代码目前没有公共包，新增共享能力前应先比较复制小段稳定逻辑与引入 workspace 包的维护成本。
 
@@ -83,7 +89,7 @@ DSH Plugins Workspace
 - 私密安全问题报告渠道，以及漏洞处理和发布流程；
 - 依赖更新、弃用支持版本和安全修复的维护责任。
 
-Toolbox 的 Token 分析只在用户发起时扫描 Host 用户目录中的日志。开发 profile 放在 `.dev/` 并不隔离操作系统用户目录下的 Agent 日志。缺陷报告、测试样例、截图和 CI artifact 不应包含真实会话日志、凭据或个人项目路径。
+Toolbox 的历史 Token 分析只在用户发起时扫描 Host 用户目录中的日志；当前会话诊断通过 DSH session projection 传递 token 计数和事件标记，不传递消息正文。上下文构成使用启发式估算，下一请求压力以最近 provider usage 为锚并结合上下文变化估算。开发 profile 放在 `.dev/` 并不隔离操作系统用户目录下的 Agent 日志。缺陷报告、测试样例、截图和 CI artifact 不应包含真实会话日志、凭据或个人项目路径。
 
 ## 建设顺序
 
@@ -96,5 +102,7 @@ Toolbox 的 Token 分析只在用户发起时扫描 Host 用户目录中的日�
 ## English summary
 
 This repository is a pnpm and TypeScript monorepo for independently packaged DSH plugins. The root owns workspace tooling; `plugins/<id>` owns each distributable plugin. Keep reusable logic framework-independent, Cordis registration in the Host entry, UI integration in the client entry, and browser-only code out of Host builds. Each plugin owns its package metadata, exports, peer dependencies, version, README, bundle patch, and packed-file allowlist.
+
+Toolbox Token analysis follows this separation: `src/logic/token-report.ts` parses and aggregates supported sources; `src/token-scan-host.ts` reads the Host's fixed log locations and `src/token-report-node.ts` supplies SQLite support; `src/token-scan-rpc.ts` validates the request and returns aggregate results. The shared React UI keeps filter and view state in `ui/TokenAnalysis.tsx`, renders charts in `ui/TokenCharts.tsx`, and presents model, project, and session rankings in `ui/TokenExplore.tsx`. The browser does not receive raw logs or arbitrary paths, and changing date/source filters does not start another scan.
 
 The target contribution process uses topic branches, focused changes, `pnpm check`, package inspection for release-sensitive changes, and review by another contributor. CI, branch protection, repository hosting, license, contribution terms, and a private security-reporting channel are not configured yet. Treat these as prerequisites to public collaboration and publication, not as existing guarantees.

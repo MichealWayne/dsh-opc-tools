@@ -1,6 +1,6 @@
 # DSH OPC Tools
 
-> **探索版工作区**：项目处于 `v1.0` 之前，不是正式版，也未发布到 npm。当前 Toolbox 包的元数据版本是 `0.1.13`，它是开发快照，不代表稳定发布。
+> **探索版工作区**：项目处于 `v1.0` 之前，不是正式版，也未发布到 npm。当前本地 Toolbox 包元数据版本是 `0.1.16`；这是开发快照，不代表已发布或稳定。
 
 `dsh-opc-tools` 是用于开发、检查、构建和打包 DSH 插件的 TypeScript/pnpm 工作区，本身不是可安装的单体插件；`plugins/<id>` 下的插件可独立构建和打包。当前的产品插件 ID 仍为 `toolbox`，包名为 `@dsh-local/dsh-opc-tools`：一个面向 DSH 使用者的本地开发工具集，提供转换、内容整理、图片与二维码处理，以及 Token 日志分析。项目仍在探索中，兼容性、安装方式和功能可能在未来的 `1.0.0` 之前变化；目前没有承诺 `1.0` 的发布日期或发布范围。
 
@@ -14,6 +14,7 @@
 - [发布流程与发布前置条件](docs/releasing.md)
 - [变更日志（中英双语）](CHANGELOG.md)
 - [Toolbox 功能与安装说明（中英双语）](plugins/toolbox/README.md)
+- [插件市场](plugins/toolbox/market-notices/README.md) 内置在 Toolbox，通过「工具箱 → 插件市场」打开，复用社区目录 JSON。打包命令为 `pnpm pack:plugins toolbox`。
 
 ## 当前基线
 

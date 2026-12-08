@@ -1,6 +1,6 @@
 # DSH OPC Tools
 
-> **Exploration workspace:** this project is pre-`v1.0`, is not an official release, and has not been published to npm. The current Toolbox package metadata is `0.1.13`; it is a development snapshot, not a stable release.
+> **Exploration workspace:** this project is pre-`v1.0`, is not an official release, and has not been published to npm. The current local Toolbox package metadata is `0.1.16`; this is a development snapshot, not evidence of a published or stable release.
 
 `dsh-opc-tools` is a TypeScript and pnpm workspace for developing, checking, building, and packing DSH plugins; the workspace itself is not a single installable plugin. Plugins under `plugins/<id>` are independent packages. Its current product plugin is `toolbox`, packaged as `@dsh-local/dsh-opc-tools`, a local developer toolkit for DSH users with converters, content handling, image and QR tools, and Token log analysis. Compatibility, installation, and features may change while the project is being explored. No `1.0` release date or scope is promised.
 
@@ -16,6 +16,8 @@
 - [Toolbox features and installation (Chinese and English)](plugins/toolbox/README.md)
 
 ## Current baseline
+
+Open **Toolbox → Plugin Market** in DSH to browse and manage plugins from the shared community catalog. The [market](plugins/toolbox/market-notices/README.md) is included in the Toolbox archive and runs inside the DSH Host.
 
 - Package manager: pnpm `10.24.0`; Node.js `22.22.1+` (22.x) or `24+`.
 - Development dsh / Cordis baseline: dsh `0.2.2-rc.1` / Cordis `4.1.0`. Toolbox peer ranges also include dsh `0.2.1-rc.2`, `0.2.1-rc.5`, and Cordis `~4.0.5`.

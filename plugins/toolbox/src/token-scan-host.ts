@@ -18,7 +18,7 @@ type SourcePath = {
   directory: string;
   display: string;
   extension: RegExp;
-  recursive: boolean;
+  descend?: true | readonly RegExp[];
 };
 
 class HostTokenFile implements TokenLogFile {
@@ -52,42 +52,55 @@ function sourcePaths(): SourcePath[] {
       directory: path.join(home, '.codex', 'sessions'),
       display: '~/.codex/sessions',
       extension: /\.jsonl$/i,
-      recursive: true,
+      descend: true,
     },
     {
       source: 'Codex',
       directory: path.join(home, '.codex', 'archived_sessions'),
       display: '~/.codex/archived_sessions',
       extension: /\.jsonl$/i,
-      recursive: true,
+      descend: true,
     },
     {
       source: 'Claude Code',
       directory: path.join(home, '.claude', 'projects'),
       display: '~/.claude/projects',
       extension: /\.jsonl$/i,
-      recursive: true,
+      descend: true,
     },
     {
       source: 'OpenCode',
       directory: path.join(home, '.local', 'share', 'opencode'),
       display: '~/.local/share/opencode',
       extension: /\.db$/i,
-      recursive: false,
     },
     {
       source: 'DeepSeek Harness',
       directory: path.join(home, '.dsh', 'sessions'),
       display: '~/.dsh/sessions',
       extension: /^session\.v\d+\.jsonl\.zstd$/i,
-      recursive: true,
+      descend: true,
     },
     {
       source: 'Pi',
       directory: path.resolve(piDirectory || path.join(home, '.pi', 'agent', 'sessions')),
       display: piDirectory ? 'PI_CODING_AGENT_SESSION_DIR' : '~/.pi/agent/sessions',
       extension: /\.jsonl$/i,
-      recursive: true,
+      descend: true,
+    },
+    {
+      source: 'Antigravity',
+      directory: home,
+      display: '~/.gemini/{antigravity,antigravity-cli,antigravity-ide}/brain',
+      extension: /^transcript\.jsonl$/,
+      descend: [
+        /^\.gemini$/,
+        /^antigravity(?:-cli|-ide)?$/,
+        /^brain$/,
+        /./,
+        /^\.system_generated$/,
+        /^logs$/,
+      ],
     },
   ];
 }
@@ -95,33 +108,35 @@ function sourcePaths(): SourcePath[] {
 async function collectPath(
   sourcePath: SourcePath,
   files: TokenFileSet,
-): Promise<{ found: boolean; error?: string }> {
+): Promise<string | undefined> {
   const sourceFiles = (files[sourcePath.source] ??= []);
-  const pending = [sourcePath.directory];
-  let found = false;
+  const pending = [{ directory: sourcePath.directory, depth: 0 }];
+  let discoveryError: string | undefined;
   while (pending.length) {
-    const directory = pending.pop()!;
+    const { directory, depth } = pending.pop()!;
     let entries;
     try {
       entries = await readdir(directory, { withFileTypes: true });
-      found = true;
     } catch (cause) {
       const error = cause as NodeJS.ErrnoException;
-      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return { found: false };
-      return { found, error: error.code ?? '无法读取目录' };
+      if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR')
+        discoveryError ??= error.code ?? '无法读取目录';
+      continue;
     }
 
+    const descend = sourcePath.descend;
+    const nextDirectory = descend === true ? undefined : descend?.[depth];
     for (const entry of entries) {
-      if (entry.isDirectory() && sourcePath.recursive) {
-        pending.push(path.join(directory, entry.name));
-      } else if (entry.isFile() && sourcePath.extension.test(entry.name)) {
+      if (entry.isDirectory() && (descend === true || nextDirectory?.test(entry.name))) {
+        pending.push({ directory: path.join(directory, entry.name), depth: depth + 1 });
+      } else if (!nextDirectory && entry.isFile() && sourcePath.extension.test(entry.name)) {
         const absolutePath = path.join(directory, entry.name);
         const relativePath = path.relative(sourcePath.directory, absolutePath);
         sourceFiles.push(new HostTokenFile(absolutePath, relativePath));
       }
     }
   }
-  return { found };
+  return discoveryError;
 }
 
 function addDiscoveryDiagnostics(
@@ -135,7 +150,7 @@ function addDiscoveryDiagnostics(
       if (!stats) continue;
       stats.errors = [...(stats.errors ?? []), { path: displayPath, warning: error }];
       if (stats.status === 'available') stats.status = 'partial';
-      else if (stats.status === 'not-selected') stats.status = 'no-files-found';
+      else if (stats.status === 'not-selected') stats.status = 'unreadable';
     }
     for (const sourcePath of paths) {
       const stats = evidence.sources[sourcePath.source];
@@ -154,12 +169,12 @@ export async function scanHostTokenLogs(options: TokenScanOptions): Promise<Toke
   const paths = sourcePaths();
   const diagnostics: Array<{ source: TokenSourceName; path: string; error: string }> = [];
   for (const sourcePath of paths) {
-    const outcome = await collectPath(sourcePath, files);
-    if (outcome.error) {
+    const error = await collectPath(sourcePath, files);
+    if (error) {
       diagnostics.push({
         source: sourcePath.source,
         path: sourcePath.display,
-        error: outcome.error,
+        error,
       });
     }
   }

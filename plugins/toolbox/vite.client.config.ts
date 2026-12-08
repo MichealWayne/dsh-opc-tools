@@ -1,9 +1,31 @@
 import { fileURLToPath } from 'node:url';
+import { readFile, writeFile } from 'node:fs/promises';
 import { defineConfig } from 'vite';
 
 const packageName = '@dsh-local/dsh-opc-tools';
 
 export default defineConfig({
+  plugins: [
+    {
+      name: 'dsh-client-factory',
+      async writeBundle() {
+        const entry = new URL('./dist/client.js', import.meta.url);
+        const code = await readFile(entry, 'utf8');
+        await writeFile(
+          entry,
+          `window.__ModuleLoader__.load({
+        id: ${JSON.stringify(packageName)},
+        factory: (require) => {
+          const module = { exports: {} };
+          const exports = module.exports;
+          ${code}
+          return module.exports;
+        }
+      });\n`,
+        );
+      },
+    },
+  ],
   define: {
     'process.env.NODE_ENV': JSON.stringify('production'),
   },
@@ -17,11 +39,12 @@ export default defineConfig({
       fileName: () => 'client.js',
     },
     rollupOptions: {
-      external: ['react', 'react/jsx-runtime'],
-      output: {
-        banner: `window.__ModuleLoader__.load({ id: ${JSON.stringify(packageName)}, factory: (require) => { const module = { exports: {} }; const exports = module.exports;`,
-        footer: 'return module.exports; } });',
-      },
+      external: [
+        'react',
+        'react/jsx-runtime',
+        'react-dom',
+        '@deepseek-ai/dsh-client-ui-primitives',
+      ],
     },
   },
 });
